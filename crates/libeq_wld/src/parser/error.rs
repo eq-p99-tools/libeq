@@ -1,3 +1,5 @@
+use std::fmt;
+
 use nom::error::{ContextError, ErrorKind, ParseError};
 
 use super::FragmentHeader;
@@ -30,6 +32,34 @@ pub enum WldDocError<'a> {
         bytes: usize,
         header: FragmentHeader<'a>,
     },
+}
+
+/// The error in words, without the bytes it was found in.
+impl fmt::Display for WldDocError<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parse { message, .. } => write!(f, "{message}"),
+            Self::ParseFragment {
+                index,
+                offset,
+                message,
+                ..
+            } => write!(
+                f,
+                "fragment {index}, at byte {offset} of its body: {message}"
+            ),
+            Self::UnknownFragment { index, header } => write!(
+                f,
+                "fragment {index} has the unknown type {:#x}",
+                header.fragment_type
+            ),
+            Self::UnsupportedVersion { version } => write!(f, "unsupported version {version:#x}"),
+            Self::UnreadBytes { index, bytes, .. } => write!(
+                f,
+                "fragment {index} has {bytes} bytes its reader did not take"
+            ),
+        }
+    }
 }
 
 impl ContextError<&'_ [u8]> for WldDocError<'_> {

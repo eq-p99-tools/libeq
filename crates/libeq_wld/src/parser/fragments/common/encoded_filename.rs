@@ -1,8 +1,8 @@
 use super::WResult;
 use crate::parser::strings::{decode_string, encode_string};
 
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
 use nom::number::complete::{le_u8, le_u16};
 
 #[cfg(feature = "serde")]

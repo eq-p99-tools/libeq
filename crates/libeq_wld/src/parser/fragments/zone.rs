@@ -4,8 +4,8 @@ use crate::parser::strings::{decode_string, encode_string};
 
 use super::{Fragment, FragmentParser, StringReference, WResult};
 
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
 use nom::number::complete::{le_u8, le_u32};
 
 #[cfg(feature = "serde")]
