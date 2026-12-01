@@ -1,3 +1,4 @@
+mod counted;
 mod error;
 pub mod fragments;
 mod strings;
@@ -13,12 +14,12 @@ use nom::Offset;
 use nom::Parser;
 use nom::bytes::complete::take;
 pub use nom::error::{ErrorKind, context};
-use nom::multi::count;
 use nom::number::complete::{le_i32, le_u32};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+pub(crate) use counted::count;
 pub use error::WldDocError;
 pub use fragments::*;
 pub use strings::{StringHash, StringReference};
@@ -106,30 +107,23 @@ impl WldDoc {
         self.format
     }
 
-    pub fn fragment_headers_by_offset(input: &[u8]) -> BTreeMap<usize, FragmentHeader<'_>> {
-        let (i, header) = WldHeader::parse(input)
-            .unwrap_or_else(|_| panic!("{:?}", &input[..std::mem::size_of::<WldHeader>()]));
-        let (_, i) = i.split_at(header.string_hash_size as usize);
-
-        //let (i, _): (&[u8], &[u8]) =
-        //    take::<u32, &[u8], nom::error::Error<&[u8]>>(header.string_hash_size)(i).unwrap();
+    /// Each fragment's header, by the byte of the file it starts at; or the
+    /// error that stopped the read, for a file whose header, names or
+    /// fragment headers end early.
+    pub fn fragment_headers_by_offset(
+        input: &[u8],
+    ) -> Result<BTreeMap<usize, FragmentHeader<'_>>, WldDocError<'_>> {
+        let (i, header) = WldHeader::parse(input)?;
+        let (mut remaining, _) = take(header.string_hash_size).parse(i)?;
 
         let mut fragment_headers = BTreeMap::new();
-        let mut remaining = i;
-        for idx in 0..header.fragment_count {
+        for _ in 0..header.fragment_count {
             let offset = input.len() - remaining.len();
-            println!("Parsing fragment header {} at offset {:#10x}", idx, offset);
-
-            let (x, fragment_header) = FragmentHeader::parse(remaining).unwrap_or_else(|_| {
-                panic!(
-                    "Failed to parse fragment header {} at offset {:#10x}",
-                    idx, offset
-                )
-            });
+            let (rest, fragment_header) = FragmentHeader::parse(remaining)?;
             fragment_headers.insert(offset, fragment_header);
-            remaining = x;
+            remaining = rest;
         }
-        fragment_headers
+        Ok(fragment_headers)
     }
 
     pub fn dump_raw_fragments(input: &[u8]) -> WResult<'_, Vec<FragmentHeader<'_>>> {

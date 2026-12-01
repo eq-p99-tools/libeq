@@ -320,7 +320,8 @@ fn create(source: &str, wld_filename: &str, format: &Format) {
 
 fn stats(wld_filename: &str) -> Result<(), Box<dyn Error>> {
     let file = read_wld_file(wld_filename)?;
-    let fragment_headers = parser::WldDoc::fragment_headers_by_offset(&file);
+    let fragment_headers = parser::WldDoc::fragment_headers_by_offset(&file)
+        .map_err(|error| format!("could not read the fragment headers: {error}"))?;
     println!("Index, Offset, Type, Size");
     for (idx, (k, v)) in fragment_headers.iter().enumerate() {
         println!(

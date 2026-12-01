@@ -1,6 +1,6 @@
 use super::{Fragment, FragmentParser, StringReference, WResult};
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
 use nom::number::complete::{le_f32, le_u32};
 use std::any::Any;
 

@@ -3,8 +3,8 @@ use std::any::Any;
 use super::common::EncodedFilename;
 use super::{Fragment, FragmentParser, StringReference, WResult};
 
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
 use nom::number::complete::le_u32;
 
 #[cfg(feature = "serde")]
@@ -38,7 +38,8 @@ impl FragmentParser for BmInfoRtk {
         let (i, rtk) = le_u32(i)?;
         let (i, size1) = le_u32(i)?;
         // TODO: This is hardcoded to one entry, is this all we need?
-        let (remaining, entries) = count(EncodedFilename::parse, (size1 + 1) as usize).parse(i)?;
+        let (remaining, entries) =
+            count(EncodedFilename::parse, (size1 as usize).saturating_add(1)).parse(i)?;
         Ok((
             remaining,
             BmInfoRtk {

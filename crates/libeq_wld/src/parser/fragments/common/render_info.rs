@@ -1,7 +1,7 @@
 use super::WResult;
 
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
 use nom::number::complete::{le_f32, le_u32};
 
 use num_derive::{FromPrimitive, ToPrimitive};

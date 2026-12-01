@@ -5,8 +5,9 @@ use super::{
     WldFormat,
 };
 
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
+use nom::bytes::complete::take;
 use nom::number::complete::{le_f32, le_i8, le_i16, le_u8, le_u16, le_u32};
 
 #[cfg(feature = "serde")]
@@ -536,8 +537,7 @@ pub struct DmSpriteDef2MeshOpEntry {
 
 impl DmSpriteDef2MeshOpEntry {
     fn parse(input: &[u8]) -> WResult<'_, DmSpriteDef2MeshOpEntry> {
-        let unknown_data = &input[0..4];
-        let input = &input[4..];
+        let (input, unknown_data) = take(4usize)(input)?;
 
         let (i, (param1, type_field)) = (le_u8, le_u8).parse(input)?;
 

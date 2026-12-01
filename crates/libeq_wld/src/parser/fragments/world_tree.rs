@@ -2,8 +2,8 @@ use std::any::Any;
 
 use super::{Fragment, FragmentParser, FragmentRef, Region, StringReference, WResult};
 
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
 use nom::number::complete::{le_f32, le_u32};
 
 #[cfg(feature = "serde")]

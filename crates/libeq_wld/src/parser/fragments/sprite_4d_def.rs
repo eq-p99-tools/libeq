@@ -1,7 +1,7 @@
 use std::any::Any;
 
+use crate::parser::count;
 use nom::Parser;
-use nom::multi::count;
 use nom::number::complete::{le_f32, le_u32};
 
 #[cfg(feature = "serde")]
