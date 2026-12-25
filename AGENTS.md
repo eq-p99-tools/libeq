@@ -42,9 +42,10 @@ program that uses the library.
 
 1. **No input may panic, hang or run out of memory.** Every count, size, offset and
    reference in a file is untrusted. Take bytes through the parser, never by slicing at a
-   number the file gave. Reserve no memory for a size the file only claims.
-2. **Read lists through `parser/counted.rs`,** not through nom's own `count`. It also
-   stops a list of items that take no bytes.
+   number the file gave. Put a fixed limit on what you reserve before the bytes are read.
+2. **Read lists through `parser/counted.rs`,** not through nom's own `count`. It limits
+   the first reservation and refuses a list of too many items that take no bytes. A short
+   list of such items is valid.
 3. **A failure is an error with a cause.** Return `WldError`, `WldDocError` or the archive
    crate's `Error`. Don't print, and don't return a guess or an empty result in place of an
    error. A view function that can fail gives a `Result`, as `try_materials` does.
