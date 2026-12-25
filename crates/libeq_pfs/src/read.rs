@@ -452,3 +452,30 @@ fn decompress_block(block: &Block) -> std::io::Result<Cursor<Vec<u8>>> {
     }
     Ok(Cursor::new(data))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{Compression, write::ZlibEncoder};
+
+    fn compressed_zero_size_block(data: &[u8]) -> Block {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(data).unwrap();
+        Block {
+            uncompressed_size: 0,
+            compressed_data: encoder.finish().unwrap(),
+        }
+    }
+
+    #[test]
+    fn accepts_zero_size_block_with_empty_stream() {
+        let actual = decompress_block(&compressed_zero_size_block(b"")).unwrap();
+        assert!(actual.into_inner().is_empty());
+    }
+
+    #[test]
+    fn rejects_zero_size_block_with_nonempty_stream() {
+        let error = decompress_block(&compressed_zero_size_block(b"x")).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+}
