@@ -8,9 +8,9 @@ never let a damaged file crash or exhaust the program that opens it.
 
 ## Before you start
 
-- This is a fork of [cjab/libeq](https://github.com/cjab/libeq). Open your pull request
-  against `main` of `eq-p99-tools/libeq`: GitHub and `gh` offer the original repository
-  first.
+- This began as [cjab/libeq](https://github.com/cjab/libeq) and is now a project of its
+  own. Open your pull request against `main` of `eq-p99-tools/libeq`: GitHub and `gh` may
+  offer the original repository first.
 - Look through the open pull requests for the same work. You need no issue: open a pull
   request.
 

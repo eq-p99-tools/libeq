@@ -6,7 +6,7 @@
 
 Libraries and tools for working with EverQuest game data
 
-Before you send a change to this fork, read [AGENTS.md](AGENTS.md), also if a coding agent
+Before you send a change, read [AGENTS.md](AGENTS.md), also if a coding agent
 writes it for you.
 
 ## Crates
