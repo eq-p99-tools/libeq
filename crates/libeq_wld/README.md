@@ -1,6 +1,3 @@
-[![Crates.io](https://img.shields.io/crates/v/eq_wld.svg)](https://crates.io/crates/libeq_wld)
-[![Docs.rs](https://docs.rs/eq_wld/badge.svg)](https://docs.rs/libeq_wld)
-
 # libeq_wld
 
 ## An Everquest .wld file loader

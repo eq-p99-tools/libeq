@@ -5,7 +5,7 @@ authors = ["Chad Jablonski <chad@jablonski.xyz>"]
 edition = "2024"
 
 description = "An Everquest pfs/s3d/eqg file loader"
-repository = "https://github.com/cjab/libeq"
+repository = "https://github.com/eq-p99-tools/libeq"
 readme = "README.md"
 keywords = ["everquest", "eq", "pfs", "s3d", "eqg"]
 categories = ["game-development", "compression", "parsing", "filesystem"]
