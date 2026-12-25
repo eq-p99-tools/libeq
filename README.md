@@ -10,6 +10,11 @@ Libraries and tools for working with EverQuest game data
 * [libeq_wld](crates/libeq_wld) - Load `.wld` files.
 * [libeq_pfs](crates/libeq_pfs) - Create and extract `.s3d` archives.
 
+## Contributing
+
+Before you send a change, read [AGENTS.md](AGENTS.md), also if a coding agent
+writes it for you.
+
 ## Examples
 
 ```rust
