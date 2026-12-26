@@ -8,7 +8,9 @@ project of its own.
 
 ## Crates
 * [libeq_wld](crates/libeq_wld) - Load `.wld` files.
-* [libeq_pfs](crates/libeq_pfs) - Create and extract `.s3d` archives.
+* [libeq_pfs](crates/libeq_pfs) - Create and extract `.s3d` and `.eqg` archives.
+* [libeq_eqg](crates/libeq_eqg) - Read the zones, models and terrain inside `.eqg`
+  archives. By David Henry; switch it on with the `eqg` feature.
 
 ## Contributing
 

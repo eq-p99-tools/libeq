@@ -33,6 +33,7 @@ repository.
 | `.s3d` and other PFS archives: directory, blocks, sizes, writing | `crates/libeq_pfs`, with the format in its [FORMAT.md](crates/libeq_pfs/FORMAT.md) |
 | The records of a `.wld` file | `crates/libeq_wld/src/parser`, one file for each fragment |
 | The view of meshes, materials and models over those records | `crates/libeq_wld/src/lib.rs` |
+| The files inside an `.eqg` archive: zones, models, terrain, water, baked light | `crates/libeq_eqg/src`, one module for each format, listed in its [README](crates/libeq_eqg/README.md) |
 | Command line tools | `tools/s3d`, `tools/wld-cli` |
 
 No rendering, no game rules and no paths of an installation belong here. Those are for the
