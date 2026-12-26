@@ -712,6 +712,50 @@ mod tests {
     }
 
     #[test]
+    fn the_string_table_keeps_nonzero_alignment_bytes() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        let name = wld.name("P_MP");
+        wld.fragment(MaterialPalette::TYPE_ID, palette(name, &[]));
+        let mut data = wld.build();
+        data[28 + 6..28 + 8].copy_from_slice(&[0x31, 0x42]);
+        let doc = WldDoc::parse(&data).unwrap();
+        assert_eq!(doc.get_string(StringReference(name)), Some("P_MP"));
+        assert_eq!(doc.strings_bytes(), data[28..36]);
+        assert_eq!(doc.to_bytes(), data);
+    }
+
+    #[test]
+    fn each_fragment_keeps_its_own_alignment_bytes() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        for (text, tail) in [
+            ("A", &[1][..]),
+            ("AB", &[]),
+            ("ABC", &[2, 0, 4]),
+            ("ABCD", &[0, 5]),
+        ] {
+            let text = encode_string(text);
+            let body = [&[0; 8][..], &(text.len() as u16).to_le_bytes(), &text, tail].concat();
+            wld.unpadded_fragment(BmInfo::TYPE_ID, body);
+        }
+        let data = wld.build();
+        let doc = WldDoc::parse(&data).unwrap();
+        assert_eq!(doc.fragment_count(), 4);
+        assert_eq!(doc.to_bytes(), data);
+    }
+
+    #[test]
+    fn a_file_can_end_at_the_last_fragment() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        let name = wld.name("P_MP");
+        wld.fragment(MaterialPalette::TYPE_ID, palette(name, &[]));
+        let data = wld.build();
+        let bare = &data[..data.len() - 4];
+        assert!(WldDoc::parse(&bare[..bare.len() - 1]).is_err());
+        assert_eq!(WldDoc::parse(bare).unwrap().to_bytes(), bare);
+        assert_eq!(WldDoc::parse(&data).unwrap().to_bytes(), data);
+    }
+
+    #[test]
     fn names_and_user_data_keep_their_zeros() {
         // The game's own files end each of them with one zero.
         for stored in ["FIRE.BMP", "FIRE.BMP\0", "FIRE.BMP\0\0\0\0\0"] {
