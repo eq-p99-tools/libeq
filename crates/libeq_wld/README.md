@@ -6,6 +6,13 @@ basic rendering of models. The interface has been heavily influenced by the
 [glTF](https://github.com/gltf-rs/gltf) crate. Parts of the wld file format are still not well
 understood and future understanding may influence the api of this crate.
 
+When a parsed `WldDoc` is written back with `to_bytes`, it keeps nonzero
+alignment bytes after the string table and individual fragment bodies.
+Some character files end at the last fragment, without the usual four
+`0xff` bytes. Writing those files leaves the ending absent. These details
+are inferred from zone and character files. They do not change the text
+or the fragment fields a reader sees.
+
 ## Examples
 ```rust
 let archive = eq_archive::read("gfaydark.s3d").unwrap();

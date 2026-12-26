@@ -102,6 +102,12 @@ are scanned for the CRC and when a match is found the `data_offset` is used to
 jump to the first block of the file in the blocks section. This is an offset
 from the beginning of the file.
 
+Some equipment and character archives list names with no matching CRC in
+the index. An index can also contain a file with no matching directory
+name. A copy keeps the two lists independently. An unmatched name still
+has no data, and a lookup by a name whose CRC is indexed still works even
+if that name is absent from the directory.
+
 CRC collisions are possible and I'm unaware of any attempt to mitigate them.
 It's likely, if they happened, earlier filenames with the matching CRC would
 have been overwritten in the index orphaning the original file data. If this
