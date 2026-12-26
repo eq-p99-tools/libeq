@@ -62,7 +62,7 @@ impl Fragment for DmTrackDef {
     fn to_bytes(&self) -> Vec<u8> {
         [
             &self.name_reference.to_bytes()[..],
-            &self.flags.to_be_bytes()[..],
+            &self.flags.to_le_bytes()[..],
             &self.vertex_count.to_le_bytes()[..],
             &self.frame_count.to_le_bytes()[..],
             &self.sleep.to_le_bytes()[..],
@@ -90,5 +90,25 @@ impl Fragment for DmTrackDef {
 
     fn type_id(&self) -> u32 {
         Self::TYPE_ID
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_reads_back_what_it_writes() {
+        let frag = DmTrackDef {
+            name_reference: StringReference::new(-1),
+            flags: 1,
+            vertex_count: 1,
+            frame_count: 2,
+            sleep: 100,
+            param1: 0,
+            frames: vec![vec![(0.0, 0.0, 0.0)], vec![(0.0, 0.0, 1.0)]],
+        };
+
+        assert_eq!(DmTrackDef::parse(&frag.to_bytes()).unwrap().1, frag);
     }
 }

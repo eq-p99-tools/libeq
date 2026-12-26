@@ -1,10 +1,10 @@
 use std::any::Any;
 
-use crate::parser::strings::{decode_string, encode_string};
+use crate::parser::strings::{decode_field, encode_field};
 
 use super::{Fragment, FragmentParser, StringReference, WResult};
 
-use crate::parser::count;
+use crate::parser::{count, padded};
 use nom::Parser;
 use nom::number::complete::{le_u8, le_u32};
 
@@ -76,7 +76,7 @@ impl FragmentParser for Zone {
                 region_count,
                 regions,
                 user_data_size,
-                user_data: decode_string(&user_data).trim_end_matches("\0").to_string(),
+                user_data: decode_field(&user_data),
             },
         ))
     }
@@ -84,10 +84,6 @@ impl FragmentParser for Zone {
 
 impl Fragment for Zone {
     fn to_bytes(&self) -> Vec<u8> {
-        let user_data_size = self.user_data_size as usize;
-        let padding = (4 - user_data_size % 4) % 4;
-        let mut user_data = encode_string(&format!("{}{}", self.user_data, "\0"));
-        user_data.resize(user_data_size + padding, 0);
         [
             &self.name_reference.to_bytes()[..],
             &self.flags.to_le_bytes()[..],
@@ -98,7 +94,7 @@ impl Fragment for Zone {
                 .flat_map(|r| r.to_le_bytes())
                 .collect::<Vec<_>>()[..],
             &self.user_data_size.to_le_bytes()[..],
-            &user_data[..],
+            &padded(encode_field(&self.user_data, self.user_data_size as usize))[..],
         ]
         .concat()
     }

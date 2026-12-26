@@ -63,6 +63,12 @@ impl WldFormat {
 /// stops more bytes than this short of a fragment's end has misread it.
 const MAX_PADDING: usize = 3;
 
+/// Pads a fragment or the string table with zeros to a multiple of 4 bytes.
+fn padded(mut bytes: Vec<u8>) -> Vec<u8> {
+    bytes.resize(bytes.len().next_multiple_of(4), 0);
+    bytes
+}
+
 impl WldDoc {
     pub fn parse(input: &[u8]) -> Result<WldDoc, Vec<WldDocError<'_>>> {
         let (i, header) = WldHeader::parse(input).map_err(|e| vec![e.into()])?;
@@ -200,8 +206,15 @@ impl WldDoc {
         self.fragments.len()
     }
 
+    /// The header as [WldDoc::to_bytes] writes it. It gives the size of the
+    /// string table that is written, which is padded even when the parsed
+    /// file's table was not.
     pub fn header_bytes(&self) -> Vec<u8> {
-        self.header.to_bytes()
+        WldHeader {
+            string_hash_size: self.strings_bytes().len() as u32,
+            ..self.header
+        }
+        .to_bytes()
     }
 
     pub fn strings_bytes(&self) -> Vec<u8> {
@@ -210,17 +223,12 @@ impl WldDoc {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         [
-            self.header.to_bytes(),
-            self.strings.to_bytes(),
+            self.header_bytes(),
+            self.strings_bytes(),
             self.fragments
                 .iter()
                 .flat_map(|f| {
-                    let mut field_data = f.to_bytes();
-                    let size = field_data.len();
-                    // Field data must be padded so that it aligns on 4 bytes
-                    if (size % 4) > 0 {
-                        field_data.resize(size + (4 - (size % 4)), 0);
-                    }
+                    let field_data = padded(f.to_bytes());
                     FragmentHeader {
                         size: field_data.len() as u32,
                         fragment_type: f.type_id(),
@@ -575,6 +583,7 @@ impl<'a> FragmentHeader<'a> {
 
 #[cfg(test)]
 mod tests {
+    use super::strings::encode_string;
     use super::test_wld::{Coordinates, WldBuilder, one_triangle, palette};
     use super::*;
 
@@ -683,6 +692,45 @@ mod tests {
             assert_eq!(reparsed.format(), doc.format());
             assert_eq!(only_mesh(&reparsed), only_mesh(&doc));
             assert_eq!(reparsed.to_bytes(), doc.to_bytes());
+        }
+    }
+
+    #[test]
+    fn it_writes_the_size_of_the_string_table_it_pads() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        let name = wld.name("P_MP");
+        wld.fragment(MaterialPalette::TYPE_ID, palette(name, &[]));
+        let padded = wld.build();
+        // The same file with the string table left at its 6 bytes: the
+        // header's size of it is at byte 20, and the table at byte 28.
+        let mut data = padded.clone();
+        data[20..24].copy_from_slice(&6u32.to_le_bytes());
+        data.drain(28 + 6..28 + 8);
+        let doc = WldDoc::parse(&data).unwrap();
+
+        assert_eq!(doc.to_bytes(), padded);
+    }
+
+    #[test]
+    fn names_and_user_data_keep_their_zeros() {
+        // The game's own files end each of them with one zero.
+        for stored in ["FIRE.BMP", "FIRE.BMP\0", "FIRE.BMP\0\0\0\0\0"] {
+            let text = encode_string(stored);
+            let user_data = [&(text.len() as u32).to_le_bytes()[..], &text].concat();
+            let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+            // Name 0 and one file
+            let file = [&[0; 8][..], &(text.len() as u16).to_le_bytes(), &text].concat();
+            wld.fragment(BmInfo::TYPE_ID, file);
+            // Name 0, no flags and no regions
+            wld.fragment(Zone::TYPE_ID, [&[0; 12][..], &user_data].concat());
+            // Name 0, no flags and no references
+            wld.fragment(Actor::TYPE_ID, [&[0; 16][..], &user_data].concat());
+            let data = wld.build();
+            let doc = WldDoc::parse(&data).unwrap();
+
+            assert_eq!(doc.to_bytes(), data, "{stored:?}");
+            let zone = doc.fragment_iter::<Zone>().next().unwrap();
+            assert_eq!(zone.user_data, "FIRE.BMP");
         }
     }
 
