@@ -33,6 +33,18 @@ pub struct WldDoc {
     format: WldFormat,
     strings: StringHash,
     fragments: Vec<FragmentType>,
+    // Only exceptional alignment bytes need storage. The string table
+    // precedes fragment 1, so its padding lives at index 0.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "BTreeMap::is_empty")
+    )]
+    padding: BTreeMap<usize, Vec<u8>>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "std::ops::Not::not")
+    )]
+    ends_at_last_fragment: bool,
 }
 
 /// The two known .wld layouts, told apart by the header's version.
@@ -81,16 +93,30 @@ impl WldDoc {
         let (i, string_hash_data) = take(header.string_hash_size)
             .parse(i)
             .map_err(|e| vec![e.into()])?;
-        let strings = StringHash::new(string_hash_data);
+        let (strings, rest) = StringHash::read(string_hash_data);
+        let mut padding = BTreeMap::new();
+        let mut remember = |index, bytes: &[u8]| {
+            // Zone and character files sometimes fill alignment bytes
+            // with nonzero values. Their meaning is unknown.
+            if bytes.len() <= MAX_PADDING && bytes.iter().any(|byte| *byte != 0) {
+                padding.insert(index, bytes.to_vec());
+            }
+        };
+        remember(0, rest);
 
-        let (_i, fragment_headers) = count(FragmentHeader::parse, header.fragment_count as usize)
-            .parse(i)
-            .map_err(|e| vec![e.into()])?;
+        let (trailer, fragment_headers) =
+            count(FragmentHeader::parse, header.fragment_count as usize)
+                .parse(i)
+                .map_err(|e| vec![e.into()])?;
 
         let (fragments, errors): (Vec<_>, Vec<_>) = fragment_headers
             .into_iter()
             .enumerate()
-            .map(|(idx, h)| h.parse_body(idx, format))
+            .map(|(idx, h)| {
+                let (fragment, rest) = h.parse_body(idx, format)?;
+                remember(idx + 1, rest);
+                Ok(fragment)
+            })
             .partition_map(|res| match res {
                 Ok(frag) => Either::Left(frag),
                 Err(e) => Either::Right(e),
@@ -105,6 +131,9 @@ impl WldDoc {
             format,
             strings,
             fragments,
+            padding,
+            // A global character file ends immediately after its fragments.
+            ends_at_last_fragment: trailer.is_empty(),
         })
     }
 
@@ -218,7 +247,34 @@ impl WldDoc {
     }
 
     pub fn strings_bytes(&self) -> Vec<u8> {
-        self.strings.to_bytes()
+        let mut bytes = self.strings.encoded();
+        if let Some(padding) = self.padding.get(&0)
+            && bytes.len().next_multiple_of(4) - bytes.len() == padding.len()
+        {
+            bytes.extend_from_slice(padding);
+        }
+        padded(bytes)
+    }
+
+    fn fragment_bytes(&self, index: usize, fragment: &FragmentType) -> Vec<u8> {
+        let mut bytes = padded(fragment.to_bytes());
+        if let Some(padding) = self.padding.get(&(index + 1)) {
+            // Several writers already pad their own bodies. Ask the same
+            // parser how much space is still padding after an edit, so
+            // saved bytes cannot overwrite a field.
+            let header = FragmentHeader {
+                size: bytes.len() as u32,
+                fragment_type: fragment.type_id(),
+                field_data: &bytes,
+            };
+            if let Ok((_, rest)) = header.parse_body(index, self.format)
+                && rest.len() == padding.len()
+            {
+                let start = bytes.len() - padding.len();
+                bytes[start..].copy_from_slice(padding);
+            }
+        }
+        bytes
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -227,8 +283,9 @@ impl WldDoc {
             self.strings_bytes(),
             self.fragments
                 .iter()
-                .flat_map(|f| {
-                    let field_data = padded(f.to_bytes());
+                .enumerate()
+                .flat_map(|(index, f)| {
+                    let field_data = self.fragment_bytes(index, f);
                     FragmentHeader {
                         size: field_data.len() as u32,
                         fragment_type: f.type_id(),
@@ -237,8 +294,11 @@ impl WldDoc {
                     .to_bytes()
                 })
                 .collect(),
-            // What is this?
-            vec![0xff, 0xff, 0xff, 0xff],
+            if self.ends_at_last_fragment {
+                Vec::new()
+            } else {
+                vec![0xff; 4]
+            },
         ]
         .concat()
     }
@@ -361,7 +421,11 @@ impl<'a> FragmentHeader<'a> {
 
     /// Parses the fragment body. A body its parser does not read to its end,
     /// beyond alignment padding, is an error.
-    fn parse_body(self, index: usize, format: WldFormat) -> Result<FragmentType, WldDocError<'a>> {
+    fn parse_body(
+        self,
+        index: usize,
+        format: WldFormat,
+    ) -> Result<(FragmentType, &'a [u8]), WldDocError<'a>> {
         let parsed = match self.fragment_type {
             DmSpriteDef::TYPE_ID => match self.detect_0x2c_variant() {
                 FragmentGame::EverQuest => Some(
@@ -534,7 +598,7 @@ impl<'a> FragmentHeader<'a> {
                 bytes: rest.len(),
                 header: self,
             }),
-            Some(Ok((_, fragment))) => Ok(fragment),
+            Some(Ok((rest, fragment))) => Ok((fragment, rest)),
             Some(Err(e)) => Err(match e.into() {
                 WldDocError::Parse { input, message } => WldDocError::ParseFragment {
                     index,
@@ -709,6 +773,72 @@ mod tests {
         let doc = WldDoc::parse(&data).unwrap();
 
         assert_eq!(doc.to_bytes(), padded);
+    }
+
+    #[test]
+    fn the_string_table_keeps_nonzero_alignment_bytes() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        let name = wld.name("P_MP");
+        wld.fragment(MaterialPalette::TYPE_ID, palette(name, &[]));
+        let mut data = wld.build();
+        data[28 + 6..28 + 8].copy_from_slice(&[0x31, 0x42]);
+        let doc = WldDoc::parse(&data).unwrap();
+        assert_eq!(doc.get_string(StringReference(name)), Some("P_MP"));
+        assert_eq!(doc.strings_bytes(), data[28..36]);
+        assert_eq!(doc.to_bytes(), data);
+    }
+
+    #[test]
+    fn each_fragment_keeps_its_own_alignment_bytes() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        for (text, tail) in [
+            ("A", &[1][..]),
+            ("AB", &[]),
+            ("ABC", &[2, 0, 4]),
+            ("ABCD", &[0, 5]),
+        ] {
+            let text = encode_string(text);
+            let body = [&[0; 8][..], &(text.len() as u16).to_le_bytes(), &text, tail].concat();
+            wld.unpadded_fragment(BmInfo::TYPE_ID, body);
+        }
+        let data = wld.build();
+        let doc = WldDoc::parse(&data).unwrap();
+        assert_eq!(doc.fragment_count(), 4);
+        assert_eq!(doc.to_bytes(), data);
+    }
+
+    #[test]
+    fn a_longer_filename_can_use_the_old_alignment_space() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        let body = [
+            &[0; 8][..],
+            &1u16.to_le_bytes(),
+            &encode_string("A"),
+            &[0xfe],
+        ]
+        .concat();
+        wld.unpadded_fragment(BmInfo::TYPE_ID, body);
+        let mut doc = WldDoc::parse(&wld.build()).unwrap();
+        let FragmentType::BmInfo(info) = &mut doc.fragments[0] else {
+            panic!("expected the filename fragment");
+        };
+        info.entries[0].file_name = "AB".into();
+        info.entries[0].name_length = 2;
+        let edited = WldDoc::parse(&doc.to_bytes()).unwrap();
+        let info = edited.fragment_iter::<BmInfo>().next().unwrap();
+        assert_eq!(info.entries[0].file_name, "AB");
+    }
+
+    #[test]
+    fn a_file_can_end_at_the_last_fragment() {
+        let mut wld = WldBuilder::new(WldFormat::OLD_VERSION);
+        let name = wld.name("P_MP");
+        wld.fragment(MaterialPalette::TYPE_ID, palette(name, &[]));
+        let data = wld.build();
+        let bare = &data[..data.len() - 4];
+        assert!(WldDoc::parse(&bare[..bare.len() - 1]).is_err());
+        assert_eq!(WldDoc::parse(bare).unwrap().to_bytes(), bare);
+        assert_eq!(WldDoc::parse(&data).unwrap().to_bytes(), data);
     }
 
     #[test]
