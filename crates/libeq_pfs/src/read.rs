@@ -156,26 +156,24 @@ impl<R: Read + Seek> PfsReader<R> {
     /// writer. The writer then becomes the backing writer for the newly
     /// created [`PfsWriter`].
     pub fn to_writer<W: Read + Write + Seek>(&mut self, dest: W) -> Result<PfsWriter<W>, Error> {
-        let mut entries = self
-            .filenames()?
-            .into_iter()
-            .map(|name| {
-                let entry = self.get_index_entry(&name)?.ok_or_else(|| {
-                    Error::CorruptArchive(format!("missing index entry for {}", name))
-                })?;
-                Ok((name, entry))
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        // Sort entries by data offset. This recovers the original
-        // order of the files in the block section. Doing this allows us to
-        // modify the archive with minimal changes to the final output.
-        entries.sort_by_key(|(_, e)| e.data_offset);
+        // In some equipment archives a directory name has no matching CRC,
+        // and an indexed file has no matching name. Copy each list on its
+        // own. Their positions do not tell us which file the name meant.
+        let mut names = self.filenames()?;
+        names.sort_by_cached_key(|name| {
+            self.index
+                .get(&FilenameCrc::new(name))
+                .map_or(u32::MAX, |entry| entry.data_offset)
+        });
+        let mut entries: Vec<_> = self.index.values().copied().collect();
+        entries.sort_by_key(|entry| (entry.data_offset, entry.filename_crc));
 
         let mut writer = PfsWriter::create(dest)?;
         writer.footer = self.footer;
-        for (name, entry) in entries {
-            let entry = self.copy_entry(entry, &mut writer.writer)?;
-            writer.entries.push((name, entry));
+        writer.names = names;
+        for entry in entries {
+            let copied = self.copy_entry(entry, &mut writer.writer)?;
+            writer.entries.push(copied);
         }
         writer.directory = Some(self.copy_entry(self.directory, &mut writer.writer)?);
         Ok(writer)

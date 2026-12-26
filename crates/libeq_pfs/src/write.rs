@@ -14,7 +14,8 @@ use crate::parser::{BlockHeader, Directory, Footer, Header, IndexEntry};
 /// finalized by calling [`PfsWriter::finish`].
 pub struct PfsWriter<W> {
     pub(crate) writer: W,
-    pub(crate) entries: Vec<(String, IndexEntry)>,
+    pub(crate) names: Vec<String>,
+    pub(crate) entries: Vec<IndexEntry>,
     pub(crate) directory: Option<IndexEntry>,
     pub(crate) footer: Option<Footer>,
 }
@@ -25,6 +26,7 @@ impl<W: Read + Write + Seek> PfsWriter<W> {
     pub fn create(writer: W) -> Result<Self, Error> {
         let mut new = Self {
             writer,
+            names: Vec::new(),
             entries: Vec::new(),
             directory: None,
             footer: None,
@@ -51,26 +53,22 @@ impl<W: Read + Write + Seek> PfsWriter<W> {
         mut reader: impl Read,
     ) -> Result<bool, Error> {
         let filename = filename.into();
-        // Does this filename already exist in the archive?
-        let replaced = self.entries.iter().any(|(f, _)| f == &filename);
-        if replaced {
-            self.entries.retain(|(f, _)| f != &filename)
-        };
-        // Clear the directory, inserting a file invalidated it.
-        // We now need to generate a new one at finish.
-        self.directory = None;
-
         let data_offset = self.writer.stream_position()? as u32;
         let uncompressed_size = self.write_file(&mut reader)?;
         let filename_crc = FilenameCrc::new(&filename).into();
-        self.entries.push((
-            filename,
-            IndexEntry {
-                data_offset,
-                uncompressed_size,
-                filename_crc,
-            },
-        ));
+        let replaced = self.names.contains(&filename);
+        self.names.retain(|name| name != &filename);
+        // The index may already have a file under this CRC even when
+        // the old directory did not list its name.
+        self.entries
+            .retain(|entry| entry.filename_crc != filename_crc);
+        self.directory = None;
+        self.names.push(filename);
+        self.entries.push(IndexEntry {
+            data_offset,
+            uncompressed_size,
+            filename_crc,
+        });
         Ok(replaced)
     }
 
@@ -87,9 +85,14 @@ impl<W: Read + Write + Seek> PfsWriter<W> {
     /// The easiest way to _actually_ remove a file and its data is to create
     /// a new archive.
     pub fn remove(&mut self, filename: &str) -> bool {
-        let removed = self.entries.iter().any(|(f, _)| f == filename);
+        let removed = self.names.iter().any(|name| name == filename);
         if removed {
-            self.entries.retain(|(f, _)| f != filename);
+            self.names.retain(|name| name != filename);
+            let crc = FilenameCrc::new(filename);
+            if !self.names.iter().any(|name| FilenameCrc::new(name) == crc) {
+                self.entries
+                    .retain(|entry| entry.filename_crc != u32::from(crc));
+            }
             // Clear the directory, removing a file invalidated it.
             // We now need to generate a new one at finish.
             self.directory = None;
@@ -99,7 +102,7 @@ impl<W: Read + Write + Seek> PfsWriter<W> {
 
     /// Return a list of all filenames in the archive directory.
     pub fn filenames(&self) -> Vec<String> {
-        self.entries.iter().map(|(name, _)| name.clone()).collect()
+        self.names.clone()
     }
 
     /// Complete writing of the PFS archive.
@@ -193,7 +196,7 @@ impl<W: Read + Write + Seek> PfsWriter<W> {
             ));
         };
 
-        let mut all_entries: Vec<_> = self.entries.iter().map(|(_, e)| *e).collect();
+        let mut all_entries = self.entries.clone();
         all_entries.push(dir);
         all_entries.sort_by_key(|e| e.filename_crc);
 
