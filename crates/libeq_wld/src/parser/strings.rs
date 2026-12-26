@@ -74,22 +74,32 @@ impl StringHash {
     /// As decoded text it can be longer: one stored byte outside ASCII takes
     /// two or three in a [String].
     pub fn new(encoded_data: &[u8]) -> StringHash {
+        Self::read(encoded_data).0
+    }
+
+    /// Return the table and the stored bytes after its last terminated name.
+    pub(super) fn read(encoded_data: &[u8]) -> (Self, &[u8]) {
         let table = apply_key(encoded_data);
         let mut strings = BTreeMap::new();
         let mut offset = 0;
         for string in table.split_inclusive(|byte| *byte == 0) {
             // What no zero byte ends is padding.
-            if let Some((0, text)) = string.split_last() {
-                strings.insert(offset, decode_text(text));
-            }
+            let Some((0, text)) = string.split_last() else {
+                break;
+            };
+            strings.insert(offset, decode_text(text));
             offset += string.len();
         }
-        StringHash(strings)
+        (StringHash(strings), &encoded_data[offset..])
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
+        padded(self.encoded())
+    }
+
+    pub(super) fn encoded(&self) -> Vec<u8> {
         let decoded_string: String = self.0.values().cloned().map(|s| s + "\0").collect();
-        padded(encode_string(&decoded_string))
+        encode_string(&decoded_string)
     }
 
     pub fn get(&self, string_reference: StringReference) -> Option<&str> {
