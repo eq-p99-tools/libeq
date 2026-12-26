@@ -134,3 +134,16 @@ fn an_unlisted_entry_still_needs_readable_blocks() {
     let mut reader = PfsReader::open(Cursor::new(original)).unwrap();
     assert!(reader.to_writer(Bytes::default()).is_err());
 }
+
+#[test]
+fn writing_an_unlisted_file_replaces_its_index_entry() {
+    let mut edit = copy(&unmatched_entry(true));
+    edit.insert("sample.dat", &b"new data"[..]).unwrap();
+    let bytes = finish(edit);
+    let index = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    // One member and the directory, even on disk before lookup by CRC.
+    assert_eq!(&bytes[index..index + 4], &2u32.to_le_bytes());
+    let mut reader = PfsReader::open(Cursor::new(bytes)).unwrap();
+    assert!(reader.get("a.txt").unwrap().is_none());
+    assert_eq!(reader.get("sample.dat").unwrap().unwrap(), b"new data");
+}
