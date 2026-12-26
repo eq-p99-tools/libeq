@@ -5,7 +5,7 @@ use super::{
     WldFormat,
 };
 
-use crate::parser::count;
+use crate::parser::{count, padded};
 use nom::Parser;
 use nom::bytes::complete::take;
 use nom::number::complete::{le_f32, le_i8, le_i16, le_u8, le_u16, le_u32};
@@ -320,15 +320,7 @@ impl DmSpriteDef2 {
 
 impl Fragment for DmSpriteDef2 {
     fn to_bytes(&self) -> Vec<u8> {
-        let meshops = &self
-            .meshops
-            .iter()
-            .flat_map(|d| d.to_bytes())
-            .collect::<Vec<_>>()[..];
-        let padding_size = (4 - meshops.len() % 4) % 4;
-        let padding: Vec<u8> = vec![0; padding_size];
-
-        [
+        let bytes = [
             &self.name_reference.to_bytes()[..],
             &self.flags.to_le_bytes()[..],
             &self.material_list_ref.to_bytes()[..],
@@ -394,10 +386,15 @@ impl Fragment for DmSpriteDef2 {
                 .iter()
                 .flat_map(|v| [v.0.to_le_bytes(), v.1.to_le_bytes()].concat())
                 .collect::<Vec<_>>()[..],
-            meshops,
-            &padding[..],
+            &self
+                .meshops
+                .iter()
+                .flat_map(|d| d.to_bytes())
+                .collect::<Vec<_>>()[..],
         ]
-        .concat()
+        .concat();
+
+        padded(bytes)
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -768,5 +765,20 @@ mod tests {
         let parsed = DmSpriteDef2::parse(&data).unwrap().1;
 
         assert_eq!(parsed.to_bytes(), data);
+    }
+
+    #[test]
+    fn it_pads_the_whole_fragment_to_a_multiple_of_4_bytes() {
+        // A normal is 3 bytes, so these need every size of padding.
+        for normals in 0..4 {
+            let mut frag = fixture_with_meshops();
+            frag.normal_count = normals as u16;
+            frag.vertex_normals.truncate(normals);
+            let data = frag.to_bytes();
+            let padding = DmSpriteDef2::parse(&data).unwrap().0;
+
+            assert_eq!(data.len() % 4, 0, "{normals} normals");
+            assert!(padding.len() < 4, "{normals} normals");
+        }
     }
 }

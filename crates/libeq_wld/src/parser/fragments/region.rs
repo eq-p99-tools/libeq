@@ -6,7 +6,7 @@ use super::{
 };
 use crate::parser::WldDocError;
 
-use crate::parser::count;
+use crate::parser::{count, padded};
 use nom::Parser;
 use nom::number::complete::{le_f32, le_i32, le_u8, le_u16, le_u32};
 
@@ -303,10 +303,7 @@ impl Fragment for Region {
         ]
         .concat();
 
-        let padding_size = (4 - bytes.len() % 4) % 4;
-        let padding: Vec<u8> = vec![0; padding_size];
-
-        [&bytes[..], &padding[..]].concat()
+        padded(bytes)
     }
 
     fn as_any(&self) -> &dyn Any {

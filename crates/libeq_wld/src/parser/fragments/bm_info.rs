@@ -3,7 +3,7 @@ use std::any::Any;
 use super::common::EncodedFilename;
 use super::{Fragment, FragmentParser, StringReference, WResult};
 
-use crate::parser::count;
+use crate::parser::{count, padded};
 use nom::Parser;
 use nom::number::complete::le_u32;
 
@@ -76,10 +76,7 @@ impl Fragment for BmInfo {
         ]
         .concat();
 
-        let padding_size = (3 - bytes.len() % 4) % 4;
-        let padding: Vec<u8> = vec![0; padding_size];
-
-        [&bytes[..], &padding[..]].concat()
+        padded(bytes)
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -164,5 +161,23 @@ mod tests {
         let frag = BmInfo::parse(&data).unwrap().1;
 
         assert_eq!(frag.to_bytes(), data);
+    }
+
+    #[test]
+    fn it_pads_to_a_multiple_of_4_bytes() {
+        for (file_name, size) in [
+            ("GRASS.BMP", 20),
+            ("SGRASS.BMP", 24),
+            ("SGRASS1.BMP", 24),
+            ("SGRASS10.BMP", 24),
+        ] {
+            let mut frag = fixture();
+            frag.entries[0] = EncodedFilename {
+                name_length: file_name.len() as u16 + 1,
+                file_name: file_name.to_string(),
+            };
+
+            assert_eq!(frag.to_bytes().len(), size, "{file_name}");
+        }
     }
 }

@@ -172,19 +172,33 @@ impl<R: Read + Seek> PfsReader<R> {
         entries.sort_by_key(|(_, e)| e.data_offset);
 
         let mut writer = PfsWriter::create(dest)?;
-        writer.entries = entries;
         writer.footer = self.footer;
-        for (_, e) in &writer.entries {
-            for b in self.iter_blocks(e)? {
-                writer.writer.write_all(&b?.to_bytes())?;
-            }
+        for (name, entry) in entries {
+            let entry = self.copy_entry(entry, &mut writer.writer)?;
+            writer.entries.push((name, entry));
         }
-        let directory = self.directory;
-        for b in self.iter_blocks(&directory)? {
-            writer.writer.write_all(&b?.to_bytes())?;
-        }
-        writer.directory = Some(directory);
+        writer.directory = Some(self.copy_entry(self.directory, &mut writer.writer)?);
         Ok(writer)
+    }
+
+    /// Copy an entry's blocks to `dest`, and return the entry as it is there.
+    ///
+    /// The offset can differ from the one in this archive, which may hold data
+    /// between its files that no entry refers to: a file that was removed, or
+    /// the directory from before a file was added.
+    fn copy_entry(
+        &mut self,
+        entry: IndexEntry,
+        dest: &mut (impl Write + Seek),
+    ) -> Result<IndexEntry, Error> {
+        let data_offset = dest.stream_position()? as u32;
+        for block in self.iter_blocks(&entry)? {
+            dest.write_all(&block?.to_bytes())?;
+        }
+        Ok(IndexEntry {
+            data_offset,
+            ..entry
+        })
     }
 }
 

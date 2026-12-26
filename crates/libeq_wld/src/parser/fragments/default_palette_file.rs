@@ -2,6 +2,7 @@ use std::any::Any;
 
 use super::common::EncodedFilename;
 use super::{Fragment, FragmentParser, StringReference, WResult};
+use crate::parser::padded;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -38,11 +39,7 @@ impl FragmentParser for DefaultPaletteFile {
 
 impl Fragment for DefaultPaletteFile {
     fn to_bytes(&self) -> Vec<u8> {
-        let entry = &self.entry.to_bytes()[..];
-        let padding_size = (4 - entry.len() % 4) % 4;
-        let padding: Vec<u8> = vec![0; padding_size];
-
-        [entry, &padding[..]].concat()
+        padded(self.entry.to_bytes())
     }
 
     fn as_any(&self) -> &dyn Any {

@@ -1,5 +1,5 @@
 use super::WResult;
-use crate::parser::strings::{decode_string, encode_string};
+use crate::parser::strings::{decode_field, encode_field};
 
 use crate::parser::count;
 use nom::Parser;
@@ -35,7 +35,7 @@ impl EncodedFilename {
             remaining,
             EncodedFilename {
                 name_length,
-                file_name: decode_string(&file_name).trim_end_matches("\0").to_string(),
+                file_name: decode_field(&file_name),
             },
         ))
     }
@@ -43,7 +43,7 @@ impl EncodedFilename {
     pub fn to_bytes(&self) -> Vec<u8> {
         [
             &self.name_length.to_le_bytes()[..],
-            &encode_string(&format!("{}{}", self.file_name, "\0"))[..],
+            &encode_field(&self.file_name, self.name_length.into())[..],
         ]
         .concat()
     }
